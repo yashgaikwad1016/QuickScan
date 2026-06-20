@@ -1,0 +1,11 @@
+{
+  "name": "qrdrop-root",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Root configuration to execute QRDrop server and client simultaneously",
+  "scripts": {
+    "server": "npm start --prefix server",
+    "client": "npm run dev --prefix client",
+    "dev": "npx -y concurrently \"npm start --prefix server\" \"npm run dev --prefix client\""
+  }
+}
