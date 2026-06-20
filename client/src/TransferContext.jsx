@@ -83,6 +83,7 @@ export function TransferProvider({ children }) {
   const fileReceiverRef   = useRef(null);
   const sessionTimerRef   = useRef(null);
   const onSessionTimeoutRef = useRef(null);
+  const cryptoKeyRef      = useRef(null);
 
   // Detect mobile once (stable during session)
   const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
@@ -102,13 +103,14 @@ export function TransferProvider({ children }) {
     peerRef.current?.close();
     peerRef.current = null;
     dataChannelRef.current = null;
+    cryptoKeyRef.current = null;
     setPeerConnected(false);
     setConnectionState('disconnected');
   };
 
   // --- Setup shared receiver callbacks (bidirectional: both PC and phone can receive) ---
   const setupReceiver = (peer) => {
-    const receiver = new FileReceiver();
+    const receiver = new FileReceiver(cryptoKeyRef.current);
     fileReceiverRef.current = receiver;
 
     receiver.onProgress = (name, received, total) => {
@@ -118,6 +120,10 @@ export function TransferProvider({ children }) {
         speed: '', eta: ''
       });
       setConnectionState('transferring');
+    };
+
+    receiver.onError = (err) => {
+      addLog(`ERROR: Decryption failed — ${err.message}`);
     };
 
     receiver.onFileComplete = (blob, name, mimeType) => {
@@ -154,6 +160,7 @@ export function TransferProvider({ children }) {
       addLog(`INITIATOR: Room created: ${newRoomId}`);
 
       const cryptoKey = await generateKey();
+      cryptoKeyRef.current = cryptoKey;
       const rawKeyB64 = await exportKey(cryptoKey);
       addLog('INITIATOR: AES-GCM-256 key generated.');
 
@@ -225,6 +232,7 @@ export function TransferProvider({ children }) {
 
     try {
       const importedKey = await importKey(base64Key);
+      cryptoKeyRef.current = importedKey;
       addLog('RESPONDER: Key imported.');
 
       const signaling = new SignalingClient(wsUrl, id, importedKey);
@@ -314,7 +322,7 @@ export function TransferProvider({ children }) {
             speed,
             eta
           });
-        });
+        }, cryptoKeyRef.current);
 
         triggerParticles('transfer-card');
         addLog(`SENDER: "${file.name}" transmitted successfully.`);

@@ -5,7 +5,7 @@ A gorgeous, browser-native, zero-install, server-blind file transfer tool. Scan 
 ## Key Features
 
 - **True WebRTC P2P:** Files flow directly between devices. No storage servers or third parties.
-- **AES-GCM-256 E2E Encryption:** The encryption key is generated locally on the PC, shared via QR scan, and remains completely unknown to the signaling relay.
+- **AES-GCM-256 E2E Encryption:** The encryption key is generated locally on the PC, shared via QR scan, and remains completely unknown to the signaling relay. Both signaling messages (SDP/ICE) **and every file chunk** are individually encrypted with this key before being sent over the DataChannel, so file contents are end-to-end encrypted, not just protected by WebRTC's transport-level DTLS.
 - **One-time Expiring QR:** Features an animated countdown ring. The QR code auto-regenerates after 90 seconds or freezes on a successful peer connection.
 - **Sequential Multi-File Queue:** Supports dragging batches of files. They are transferred sequentially with dedicated progress tracking and speedometers.
 - **Vibrant Glassmorphism UI:** Built with standard HTML5, CSS custom properties, and smooth micro-animations.

@@ -1,13 +1,23 @@
-const CHUNK_SIZE = 16384; // 16 KB chunks — safe and fast for RTCDataChannel
+import { encryptChunk, decryptChunk } from './crypto.js';
+
+const CHUNK_SIZE = 16384; // 16 KB plaintext chunks — safe and fast for RTCDataChannel
 
 /**
  * Sends a file over a WebRTC DataChannel with robust backpressure handling.
+ * Each chunk is encrypted with AES-GCM using the session's shared key before
+ * being sent, so file bytes are end-to-end encrypted (not just relying on
+ * WebRTC's transport-level DTLS).
  * @param {RTCDataChannel} channel
  * @param {File} file
  * @param {Function} onProgress - (bytesSent, totalBytes)
+ * @param {CryptoKey} cryptoKey - shared AES-GCM-256 key for this session
  */
-export async function sendFile(channel, file, onProgress) {
+export async function sendFile(channel, file, onProgress, cryptoKey) {
   console.log(`Transfer: Starting ${file.name} (${file.size} bytes)`);
+
+  if (!cryptoKey) {
+    throw new Error('sendFile: cryptoKey is required for end-to-end encrypted transfer.');
+  }
 
   // 1. Send metadata frame first
   channel.send(JSON.stringify({
@@ -42,7 +52,9 @@ export async function sendFile(channel, file, onProgress) {
     }
 
     const nextOffset = Math.min(offset + CHUNK_SIZE, totalBytes);
-    channel.send(buffer.slice(offset, nextOffset));
+    const plainChunk = buffer.slice(offset, nextOffset);
+    const encryptedChunk = await encryptChunk(cryptoKey, plainChunk);
+    channel.send(encryptedChunk);
     offset = nextOffset;
 
     if (onProgress) {
@@ -57,9 +69,11 @@ export async function sendFile(channel, file, onProgress) {
 
 /**
  * Receives file chunks from a WebRTC DataChannel and reassembles them into a Blob.
+ * Each incoming binary chunk is decrypted with AES-GCM using the shared session key.
  */
 export class FileReceiver {
-  constructor() {
+  constructor(cryptoKey) {
+    this.cryptoKey = cryptoKey;
     this.currentFile = null;
     this.chunks = [];
     this.bytesReceived = 0;
@@ -67,9 +81,10 @@ export class FileReceiver {
     // Callbacks — set these before use
     this.onProgress = null;     // (fileName, bytesReceived, totalBytes)
     this.onFileComplete = null; // (blob, fileName, mimeType)
+    this.onError = null;        // (error)
   }
 
-  handleMessage(data) {
+  async handleMessage(data) {
     if (typeof data === 'string') {
       let message;
       try {
@@ -119,11 +134,23 @@ export class FileReceiver {
         return;
       }
 
-      this.chunks.push(data);
-      this.bytesReceived += data.byteLength;
+      if (!this.cryptoKey) {
+        console.error('FileReceiver: No cryptoKey set — cannot decrypt incoming chunk.');
+        this.onError?.(new Error('Missing decryption key.'));
+        return;
+      }
 
-      if (this.onProgress) {
-        this.onProgress(this.currentFile.name, this.bytesReceived, this.currentFile.size);
+      try {
+        const plainChunk = await decryptChunk(this.cryptoKey, data);
+        this.chunks.push(plainChunk);
+        this.bytesReceived += plainChunk.byteLength;
+
+        if (this.onProgress) {
+          this.onProgress(this.currentFile.name, this.bytesReceived, this.currentFile.size);
+        }
+      } catch (err) {
+        console.error('FileReceiver: Failed to decrypt chunk:', err);
+        this.onError?.(err);
       }
     }
   }

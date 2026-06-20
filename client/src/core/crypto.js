@@ -103,3 +103,43 @@ export async function decryptMessage(key, encryptedData) {
   const decodedText = new TextDecoder().decode(decryptedBuffer);
   return JSON.parse(decodedText);
 }
+
+const IV_LENGTH = 12; // bytes, standard for AES-GCM
+
+/**
+ * Encrypts a raw binary chunk (ArrayBuffer) with AES-GCM for transfer over
+ * the DataChannel. Returns a single ArrayBuffer: [12-byte IV][ciphertext+tag],
+ * so it can be sent directly as a binary message with no JSON/base64 overhead.
+ */
+export async function encryptChunk(key, arrayBuffer) {
+  const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
+
+  const ciphertextBuffer = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    arrayBuffer
+  );
+
+  const combined = new Uint8Array(IV_LENGTH + ciphertextBuffer.byteLength);
+  combined.set(iv, 0);
+  combined.set(new Uint8Array(ciphertextBuffer), IV_LENGTH);
+  return combined.buffer;
+}
+
+/**
+ * Decrypts a binary chunk produced by encryptChunk(). Expects an ArrayBuffer
+ * laid out as [12-byte IV][ciphertext+tag] and returns the plaintext ArrayBuffer.
+ */
+export async function decryptChunk(key, combinedBuffer) {
+  const combined = new Uint8Array(combinedBuffer);
+  const iv = combined.slice(0, IV_LENGTH);
+  const ciphertext = combined.slice(IV_LENGTH);
+
+  const decryptedBuffer = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    ciphertext
+  );
+
+  return decryptedBuffer;
+}
